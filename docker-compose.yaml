@@ -1,0 +1,136 @@
+version: '3.8'
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  redis:
+    image: redis:latest
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 30s
+      retries: 50
+      start_period: 30s
+    restart: always
+
+  webserver:
+    build: .
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CELERY__BROKER_URL: redis://redis:6379/0
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__FERNET_KEY: '3xX5krscsy_8IbAR3rfD3zc1Ba4odoV90sHFNZnRe6U='
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      AIRFLOW__WEBSERVER__SHOW_TRIGGER_FORM_IF_NO_PARAMS: True
+      AIRFLOW__WEBSERVER__SECRET_KEY: 'MySuperSecretKey1234567890abcdefghijklmnopqrstuvwxyz'
+      AIRFLOW__CORE__TEST_CONNECTION: "Enabled"
+      # Кастомизация (работает в 2.9.3)
+      AIRFLOW__WEBSERVER__INSTANCE_NAME: "MOEX Data Platform"
+      AIRFLOW__WEBSERVER__NAVBAR_COLOR: "#1a3d1a"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./.env:/opt/airflow/.env:ro
+      - ./backend_parsing:/opt/airflow/backend_parsing:ro
+    command: webserver
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CELERY__BROKER_URL: redis://redis:6379/0
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__FERNET_KEY: '3xX5krscsy_8IbAR3rfD3zc1Ba4odoV90sHFNZnRe6U='
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      AIRFLOW__WEBSERVER__SHOW_TRIGGER_FORM_IF_NO_PARAMS: True
+      AIRFLOW__WEBSERVER__SECRET_KEY: 'MySuperSecretKey1234567890abcdefghijklmnopqrstuvwxyz'
+      AIRFLOW__CORE__TEST_CONNECTION: "Enabled"
+      AIRFLOW__WEBSERVER__INSTANCE_NAME: "MOEX Data Platform"
+      AIRFLOW__WEBSERVER__NAVBAR_COLOR: "#1a3d1a"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./.env:/opt/airflow/.env:ro
+      - ./backend_parsing:/opt/airflow/backend_parsing:ro
+    command: scheduler
+    depends_on:
+      - postgres
+      - redis
+
+  worker:
+    build: .
+    environment:
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CELERY__BROKER_URL: redis://redis:6379/0
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__FERNET_KEY: '3xX5krscsy_8IbAR3rfD3zc1Ba4odoV90sHFNZnRe6U='
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'False'
+      AIRFLOW__WEBSERVER__SHOW_TRIGGER_FORM_IF_NO_PARAMS: True
+      AIRFLOW__WEBSERVER__SECRET_KEY: 'MySuperSecretKey1234567890abcdefghijklmnopqrstuvwxyz'
+      AIRFLOW__CORE__TEST_CONNECTION: "Enabled"
+      AIRFLOW__WEBSERVER__INSTANCE_NAME: "MOEX Data Platform"
+      AIRFLOW__WEBSERVER__NAVBAR_COLOR: "#1a3d1a"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./.env:/opt/airflow/.env:ro
+      - ./backend_parsing:/opt/airflow/backend_parsing:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
+  init:
+    build: .
+    entrypoint: /bin/bash
+    environment:
+      AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      AIRFLOW__CORE__FERNET_KEY: '3xX5krscsy_8IbAR3rfD3zc1Ba4odoV90sHFNZnRe6U='
+      AIRFLOW__WEBSERVER__SECRET_KEY: 'MySuperSecretKey1234567890abcdefghijklmnopqrstuvwxyz'
+      AIRFLOW__CORE__TEST_CONNECTION: "Enabled"
+      AIRFLOW__WEBSERVER__SHOW_TRIGGER_FORM_IF_NO_PARAMS: True
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./.env:/opt/airflow/.env:ro
+      - ./backend_parsing:/opt/airflow/backend_parsing:ro
+    command:
+      - -c
+      - |
+        airflow db init &&
+        airflow users create \
+          --username airflow \
+          --firstname airflow \
+          --lastname airflow \
+          --role Admin \
+          --email airflow@example.com \
+          --password airflow
+    depends_on:
+      - postgres
+
+volumes:
+  postgres_data:
