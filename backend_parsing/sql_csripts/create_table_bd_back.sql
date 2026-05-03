@@ -16,6 +16,15 @@ CREATE TABLE IF NOT EXISTS rdv.tickers (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+--Тикеры для облиг
+CREATE TABLE IF NOT EXISTS rdv.tickers_bonds (
+    tickers_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    tickers_bonds  VARCHAR(12) NOT NULL UNIQUE,
+    long_name      VARCHAR(255)
+);
+
+
+
 -- Справочник торговых платформ
 CREATE TABLE IF NOT EXISTS rdv.trading_platform (
     platform_id INTEGER,
@@ -25,7 +34,7 @@ CREATE TABLE IF NOT EXISTS rdv.trading_platform (
 );
 
 -- Цены акций (OHLCV)
-CREATE TABLE IF NOT EXISTS rdv.prices_raw (
+CREATE TABLE IF NOT EXISTS rdv.stocks (
     src_rk VARCHAR(16) NOT NULL REFERENCES rdv.src(src_rk),
     BOARDID VARCHAR(10) REFERENCES rdv.trading_platform(platform_name),
     SECID VARCHAR(10) NOT NULL,
@@ -50,26 +59,68 @@ CREATE TABLE IF NOT EXISTS rdv.dividends (
     PRIMARY KEY (SECID, registryclosedate)
 );
 
--- Облигации
 CREATE TABLE IF NOT EXISTS rdv.bonds (
-    src_rk VARCHAR(16) NOT NULL REFERENCES rdv.src(src_rk),
-    SECID VARCHAR(10) NOT NULL,
-    MATDATE DATE,
-    INITIALFACEVALUE NUMERIC(15,2),
-    COUPONFREQUENCY INTEGER,
-    COUPONDATE DATE,
-    COUPONPERCENT NUMERIC(6,4),
-    COUPONVALUE NUMERIC(15,2),
-    DAYSTOREDEMPTION VARCHAR(20),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (SECID, MATDATE)
+    src_rk                VARCHAR(16) NOT NULL,
+    tradedate             DATE,
+    boardid               VARCHAR(10),
+    shortname             TEXT,
+    secid                 VARCHAR(12),
+    numtrades             BIGINT,
+    value                 NUMERIC(20,4),
+    low                   NUMERIC(15,4),
+    high                  NUMERIC(15,4),
+    close                 NUMERIC(15,4),
+    legalcloseprice       NUMERIC(15,4),
+    accint                NUMERIC(15,4),
+    waprice               NUMERIC(15,4),
+    yieldclose            NUMERIC(15,4),
+    open                  NUMERIC(15,4),
+    volume                NUMERIC(20,0),
+    marketprice2          NUMERIC(15,4),
+    marketprice3          NUMERIC(15,4),
+    admittedquote         NUMERIC(15,4),
+    mp2valtrd             NUMERIC(20,2),
+    marketprice3tradesvalue NUMERIC(20,2),
+    admittedvalue         NUMERIC(20,2),
+    matdate               DATE,
+    duration              NUMERIC(10,0),
+    yieldatwap            NUMERIC(15,4),
+    iricpiclose           NUMERIC(15,4),
+    beiclose              NUMERIC(15,4),
+    couponpercent         NUMERIC(10,4),
+    couponvalue           NUMERIC(15,4),
+    buybackdate           DATE,
+    lasttradedate         DATE,
+    facevalue             NUMERIC(15,2),
+    currencyid            VARCHAR(3),
+    cbrclose              NUMERIC(15,4),
+    yieldtooffer          NUMERIC(15,4),
+    yieldlastcoupon       NUMERIC(15,4),
+    offerdate             DATE,
+    faceunit              VARCHAR(10),
+    tradingsession        NUMERIC(5,0),
+    calloptiondate        DATE,
+    calloptionyield       NUMERIC(15,4),
+    calloptionduration    NUMERIC(10,0),
+    putoptiondate         DATE,
+    dateyieldfromissuer   DATE,
+    trade_session_date    DATE,
+    zspread               NUMERIC(10,4),
+    zspreadatwaprice      NUMERIC(10,4),
+    bondtype              TEXT,
+    bondsubtype           TEXT,
+    created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (secid, tradedate),
+    CONSTRAINT fk_bonds_src FOREIGN KEY (src_rk) REFERENCES rdv.src(src_rk),
+    CONSTRAINT fk_bonds_platform FOREIGN KEY (boardid) REFERENCES rdv.trading_platform(platform_name),
+    CONSTRAINT fk_bonds_ticker FOREIGN KEY (secid) REFERENCES rdv.tickers_bonds(tickers_bonds) ON DELETE CASCADE
 );
 
 
-CREATE INDEX IF NOT EXISTS idx_src_rk_prices ON rdv.prices_raw(src_rk);
-CREATE INDEX IF NOT EXISTS idx_boardid_date ON rdv.prices_raw(BOARDID, TRADEDATE);
-CREATE INDEX IF NOT EXISTS idx_secid_date_prices ON rdv.prices_raw(SECID, TRADEDATE);
-CREATE INDEX IF NOT EXISTS idx_trade_date ON rdv.prices_raw(TRADEDATE);
+CREATE INDEX IF NOT EXISTS idx_src_rk_prices ON rdv.stocks(src_rk);
+CREATE INDEX IF NOT EXISTS idx_boardid_date ON rdv.stocks(BOARDID, TRADEDATE);
+CREATE INDEX IF NOT EXISTS idx_secid_date_prices ON rdv.stocks(SECID, TRADEDATE);
+CREATE INDEX IF NOT EXISTS idx_trade_date ON rdv.stocks(TRADEDATE);
 CREATE INDEX IF NOT EXISTS idx_src_rk_div ON rdv.dividends(src_rk);
 CREATE INDEX IF NOT EXISTS idx_secid_date_div ON rdv.dividends(SECID, registryclosedate);
 CREATE INDEX IF NOT EXISTS idx_src_rk_bonds ON rdv.bonds(src_rk);

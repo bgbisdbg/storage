@@ -10,7 +10,7 @@ cd $backupDir
 
 Write-Host "Backup started in: $backupDir"
 
-$tables = @("trading_platform", "tickers", "src", "prices_raw", "dividends", "bonds")
+$tables = @("trading_platform", "tickers", "src", "stocks", "dividends", "bonds", "tickers_bonds")
 
 foreach ($table in $tables) {
     $csvFile = "rdv_$table.csv"

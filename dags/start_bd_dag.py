@@ -17,7 +17,7 @@ default_args = {
 }
 
 with DAG(
-    dag_id='start_bd',
+    dag_id='wf_start_bd',
     default_args=default_args,
     description='Простой тестовый DAG для проверки Airflow',
     start_date=datetime(2026, 4, 1),

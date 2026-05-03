@@ -4,13 +4,13 @@ $DB_HOST = "localhost"
 $PORT = "5434"
 
 # Перейдите в папку бэкапа
-$date = "2026-04-07_15-16"  # ← замените на вашу дату
+$date = "2026-04-07_18-56"  # ← замените на вашу дату
 cd "C:\Users\dimon\storage\rdv_backup_$date"
 
 Write-Host "Restoring data from: $(Get-Location)"
 
 # ПОРЯДОК КРИТИЧЕН! (Foreign Keys)
-$tables = @("trading_platform", "tickers", "src", "prices_raw", "dividends", "bonds")
+$tables = @("trading_platform", "tickers", "src", "stocks", "dividends", "bonds", "tickers_bonds")
 
 foreach ($table in $tables) {
     $csvFile = "rdv_$table.csv"

@@ -5,12 +5,13 @@ import psycopg
 import pandas as pd
 import requests
 from datetime import date, timedelta
+
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
 urls = {
-    'wf_prices_raw_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
-    'wf_dividends_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
-    'f3': "https://iss.moex.com/iss/securities/{ticker}/coupons.json?iss.meta=off&from={from_date}"
+    'wf_loading_stocks_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
+    'wf_loading_dividends_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
+    'wf_loading_bonds_dag': "https://iss.moex.com/iss/history/engines/stock/markets/bonds/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}"
 }
 
 
@@ -94,7 +95,7 @@ class Sql_sripts():
             placeholders = ', '.join(['%s'] * len(columns_list))
 
             query = f"INSERT INTO rdv.{table_name} ({columns_str}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
-            self.to_perform(query, rows)
+            return self.to_perform(query, rows)
         elif json_data is None and columns[0] == 'SRC_RK':
             rows = [(k,) for k in key]
             columns_str = columns[0].lower()
@@ -102,29 +103,29 @@ class Sql_sripts():
 
             query = f"INSERT INTO rdv.{table_name} ({columns_str}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
 
-            self.to_perform(query, rows)
+            return self.to_perform(query, rows)
 
 
 class Flow_params():
 
     def flow_column(self, flow_name):
-        if flow_name == 'wf_prices_raw_dag':  # Поток для цен
+        if flow_name == 'wf_loading_stocks_dag':  # Поток для цен
             column = 'tickers_name'
             table_name = 'tickers'
-            target_table = 'prices_raw'
+            target_table = 'stocks'
             first_key = 'history'
             return column, table_name, target_table, first_key
-        elif flow_name == 'wf_dividends_dag':  # Поток для дивидендов
+        elif flow_name == 'wf_loading_dividends_dag':  # Поток для дивидендов
             column = 'tickers_name'
             table_name = 'tickers'
             target_table = 'dividends'
             first_key = 'dividends'
             return column, table_name, target_table, first_key
-        elif flow_name == 'f3':  # Поток по облигациям
-            column = 'tickers_name'
-            table_name = 'tickers'
+        elif flow_name == 'wf_loading_bonds_dag':  # Поток по облигациям
+            column = 'tickers_bonds'
+            table_name = 'tickers_bonds'
             target_table = 'bonds'
-            first_key = 'description'
+            first_key = 'history'
             return column, table_name, target_table, first_key
 
 
@@ -135,7 +136,7 @@ class Parser:
         self.flow_params = Flow_params()
         self.pand_operator = Pandas_operator()
 
-    def get_data(self, conf, from_date, to_date):
+    def get_data(self, conf, from_date=None, to_date=None):
         column, table_name, target_table, first_key = self.flow_params.flow_column(conf)
 
         ticker_list = self.sql.sql_select_target_colum(column, table_name)
@@ -197,7 +198,8 @@ class Loade():
         self.sql = Sql_sripts()
         self.delta = Parser()
 
-    def load_delta(self, name_flow, from_date, to_date):
+    def load_delta(self, name_flow, from_date=None, to_date=None):
         json_data, target_table = self.delta.get_data(name_flow, from_date, to_date)
         inserted = self.sql.inser_data(json_data=json_data, table_name=target_table)
         return inserted
+
