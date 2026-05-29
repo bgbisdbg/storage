@@ -9,9 +9,9 @@ from datetime import date, timedelta
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 
 urls = {
-    'wf_loading_stocks_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
-    'wf_loading_dividends_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
-    'wf_loading_bonds_dag': "https://iss.moex.com/iss/history/engines/stock/markets/bonds/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}"
+    'wf_loading_stocks_kafka_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
+    'wf_loading_dividends_kafka_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
+    'wf_loading_bonds_kafka_dag': "https://iss.moex.com/iss/history/engines/stock/markets/bonds/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}"
 }
 
 
@@ -42,7 +42,7 @@ class Sql_sripts():
     def get_connection(self):
         return self.hook.get_conn()
 
-    def to_perform(self, query, rows=None):
+    def to_perform(self, query, rows=None, only_first_column=False):
         conn = self.get_connection()
         try:
             with conn.cursor() as cur:
@@ -57,7 +57,10 @@ class Sql_sripts():
                 else:
                     cur.execute(query)
                     result = cur.fetchall()
-                    result_list = [row[0] for row in result]
+                    if only_first_column:
+                        result_list = [row[0] for row in result]
+                    else:
+                        result_list = [row for row in result]
                     conn.commit()
                     return result_list
         except Exception as e:
@@ -68,7 +71,7 @@ class Sql_sripts():
     def sql_select_target_colum(self, column, table_name):
 
         query = f"SELECT {column} FROM rdv.{table_name}"
-        result = self.to_perform(query)
+        result = self.to_perform(query, only_first_column=True)
         return result
 
     def sql_select_all_colum(self, target_table):
@@ -79,12 +82,13 @@ class Sql_sripts():
             AND table_name = '{target_table}'
             ORDER BY ordinal_position
         """
-        result = self.to_perform(query)
+        result = self.to_perform(query, only_first_column=True)
         return result
 
     def check_double(self):
         query = 'SELECT src_rk FROM rdv.src;'
         return self.to_perform(query)
+
 
     def inser_data(self, json_data=None, columns=None, key=None, table_name=None):
         if json_data is not None:
@@ -109,19 +113,19 @@ class Sql_sripts():
 class Flow_params():
 
     def flow_column(self, flow_name):
-        if flow_name == 'wf_loading_stocks_dag':  # Поток для цен
+        if flow_name == 'wf_loading_stocks_kafka_dag':  # Поток для цен
             column = 'tickers_name'
             table_name = 'tickers'
             target_table = 'stocks'
             first_key = 'history'
             return column, table_name, target_table, first_key
-        elif flow_name == 'wf_loading_dividends_dag':  # Поток для дивидендов
+        elif flow_name == 'wf_loading_dividends_kafka_dag':  # Поток для дивидендов
             column = 'tickers_name'
             table_name = 'tickers'
             target_table = 'dividends'
             first_key = 'dividends'
             return column, table_name, target_table, first_key
-        elif flow_name == 'wf_loading_bonds_dag':  # Поток по облигациям
+        elif flow_name == 'wf_loading_bonds_kafka_dag':  # Поток по облигациям
             column = 'tickers_bonds'
             table_name = 'tickers_bonds'
             target_table = 'bonds'
@@ -175,7 +179,7 @@ class Parser:
         return hashlib.md5(key.encode()).hexdigest()[:16]
 
     def insetr_key_storage(self, common_cols, all_rows):
-        existing_hashes = set(self.sql.to_perform('SELECT src_rk FROM rdv.src;'))
+        existing_hashes = self.sql.check_double()
         new_rows = []
         key_list = []
         common_cols_with_hash = ['SRC_RK'] + common_cols

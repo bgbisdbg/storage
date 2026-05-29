@@ -13,20 +13,21 @@ sys.path.insert(0, '/opt/airflow/backend_parsing')
 
 from backend_parsing.parser.parser_confg import Loade, Sql_sripts, Flow_params
 from airflow.providers.postgres.hooks.postgres import PostgresHook
-
+from backend_parsing.kafka.kafka_conf import Kafka_metods
 
 class Flow_metods():
 
     def __init__(self):
         self.sql = Sql_sripts()
         self.flow_params = Flow_params()
+        self.kafka = Kafka_metods()
 
     def get_from_and_to_date(self, **context):
         dag_id = context['dag'].dag_id
 
         column, table_name, target_table, first_key = self.flow_params.flow_column(dag_id)
 
-        if dag_id == 'wf_loading_dividends_dag':
+        if dag_id == 'wf_loading_dividends_kafka_dag':
             time_column = 'registryclosedate'
         else:
             time_column = 'tradedate'
@@ -36,16 +37,16 @@ class Flow_metods():
             FROM rdv.{target_table}
         """
 
-        result = self.sql.to_perform(query)
+        result = self.sql.to_perform(query, only_first_column=True)
 
         max_date = result[0]
 
         from_date = max_date.strftime('%Y-%m-%d')
 
-        if from_date:
-            from_date = max_date.strftime('%Y-%m-%d')
-        else:
+        if from_date is None:
             from_date = (date.today() - timedelta(days=30)).strftime('%Y-%m-%d')
+        else:
+            from_date
 
         to_date = date.today().strftime('%Y-%m-%d')
 
@@ -63,6 +64,15 @@ class Flow_metods():
         except Exception as e:
             print(f"❌ PostgreSQL ошибка: {e}")
             raise e
+
+    def check_kafka_connection(self):
+        try:
+            producer = self.kafka.get_producer()
+            producer.close()
+            return 'kafka_connection✅'
+        except Exception as e:
+            return print(f"❌ Ошибка подключения к Kafka: {e}")
+
 
     def start_load(self, from_date, to_date=None, **context):
         dag_id = context['dag'].dag_id

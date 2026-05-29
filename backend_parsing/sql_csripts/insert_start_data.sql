@@ -4,11 +4,12 @@ INSERT INTO rdv.trading_platform (platform_id, platform_name, long_name) VALUES
     (1, 'TQBR', 'Главный рынок для крупных акций'),
     (2, 'TQTF', 'Фонды и ETF'),
     (3, 'EQBR', 'Мелкие акции'),
-    (4, 'FQBR', 'Облигации')
+    (4, 'FQBR', 'Облигации'),
     (5, 'TQCB', 'Облигации - основной рынок'),
     (6, 'TQOB', 'Облигации - отдельный поручений'),
     (7, 'TQNB', 'Облигации - внебиржевой'),
-    (8, 'TQIF', 'Облигации - фонды и ETF')
+    (8, 'TQIF', 'Облигации - фонды и ETF'),
+    (9, 'TQOY', 'Облигации - ТQOY платформа')
 ON CONFLICT (platform_name) DO NOTHING;
 
 
