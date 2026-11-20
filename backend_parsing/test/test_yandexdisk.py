@@ -24,10 +24,6 @@ engen = psycopg.connect(**conn_params)
 # engen.close()
 
 
-TOKEN = 'y0__xCFqPaSBhj3p0AgtNeNiRe2hMRCEQaDPzGjmWcGHFnZ7sFPDQ'  # Не забыть убрать
-headers = {'Authorization': f'OAuth {TOKEN}'}
-base_url = 'https://cloud-api.yandex.net/v1/disk'
-
 
 class YandexDisk():
 
