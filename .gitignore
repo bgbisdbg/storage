@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+
+# Secrets
+.env
+*.env
+!.env.example
+
+# Backups
+backup_gp_sql_*/
+backup_kafka_*/
+rdv_backup_*/
