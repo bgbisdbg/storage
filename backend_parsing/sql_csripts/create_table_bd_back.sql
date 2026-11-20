@@ -35,27 +35,29 @@ CREATE TABLE IF NOT EXISTS rdv.trading_platform (
 );
 
 -- Цены акций (OHLCV)
+-- Цены у MOEX бывают с 3-4 знаками после запятой (например UPRO ~1.1xxx, CBOM ~10.6xx),
+-- поэтому OHLC хранятся с точностью 6 знаков (раньше NUMERIC(15,2) округлял до копеек).
 CREATE TABLE IF NOT EXISTS rdv.stocks (
     src_rk VARCHAR(16) NOT NULL REFERENCES rdv.src(src_rk),
     BOARDID VARCHAR(10) REFERENCES rdv.trading_platform(platform_name),
     SECID VARCHAR(10) NOT NULL,
     TRADEDATE DATE NOT NULL,
-    OPEN NUMERIC(15,2),
-    HIGH NUMERIC(15,2),
-    LOW NUMERIC(15,2),
-    CLOSE NUMERIC(15,2),
+    OPEN NUMERIC(18,6),
+    HIGH NUMERIC(18,6),
+    LOW NUMERIC(18,6),
+    CLOSE NUMERIC(18,6),
     VOLUME BIGINT,
     VALUE NUMERIC(20,2),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (SECID, TRADEDATE)
 );
 
--- Дивиденды
+-- Дивиденды (значение на акцию тоже бывает с более чем 2 знаками)
 CREATE TABLE IF NOT EXISTS rdv.dividends (
     src_rk VARCHAR(16) NOT NULL REFERENCES rdv.src(src_rk),
     SECID VARCHAR(10) NOT NULL,
     registryclosedate DATE NOT NULL,
-    value NUMERIC(15,2),
+    value NUMERIC(15,6),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (SECID, registryclosedate)
 );
