@@ -84,7 +84,7 @@ def join(task_id: str) -> EmptyOperator:
 
 with DAG(
         dag_id='wf_master_daddy_flow',
-        description="Мастер-оркестратор: MOEX -> Postgres/Kafka -> Greenplum -> links/bridge",
+        description="Мастер-оркестратор: MOEX -> Postgres/Kafka -> Greenplum -> links/bridge -> IDL",
         start_date=datetime(2026, 10, 1),
         schedule="0 6 * * *",  # каждый день в 06:00
         catchup=False,
@@ -128,10 +128,14 @@ with DAG(
     with TaskGroup(group_id="links", tooltip="Обновление link/bridge") as links:
         trigger("wf_update_link_bbridge_dag")
 
+    # 5) Слой IDL: признаки, кривая ОФЗ, сигналы, цели
+    with TaskGroup(group_id="idl", tooltip="Пересчёт слоя IDL в Greenplum") as idl:
+        trigger("wf_idl_dag")
+
     end_run_dag = PythonOperator(
         task_id='end_run_dag',
         python_callable=end_task
     )
 
     # ---------- Зависимости ----------
-    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> end_run_dag
+    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> idl >> end_run_dag
