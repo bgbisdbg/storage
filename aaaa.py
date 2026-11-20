@@ -89,3 +89,17 @@ for msg in consumer:
             }
 
         print(len(all_rows))
+
+{
+	"src_rk": "b9f49bcaacdfa0b8",
+	"boardid": "TQBR",
+	"secid": "SBER",
+	"tradedate": 1641168000000,
+	"open": 295.9,
+	"high": 305.5,
+	"low": 294.34,
+	"close": 305.47,
+	"volume": 50183170,
+	"value": 15116470365.2999992371,
+	"created_at": 1775541275873
+}

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, date
 from airflow import DAG
 from airflow.operators.python import PythonOperator
-from backend_parsing.kafka.kafka_conf import Kafka_metods
+from backend_parsing.kafka.kafka_conf import KafkaMetods
 from flow_conf import Flow_metods
 import time
 
@@ -15,7 +15,7 @@ default_args = {
 }
 
 flow_methods = Flow_metods()
-kafka_metods = Kafka_metods()
+kafka_metods = KafkaMetods()
 
 
 def check_db():
@@ -32,9 +32,8 @@ def load_data(**context):
 
 
 def load_in_kafka(**context):
-    topic_name = 'moex.bonds'
-    kafka_data = kafka_metods.chek_delte(topic_name, **context)
-    return kafka_metods.post_data_kafka(kafka_data, topic_name)
+    # отправляет всё, что вставлено в Postgres после прошлой успешной отправки (etl.kafka_watermark)
+    return kafka_metods.send_new_rows('moex.bonds', **context)
 
 
 def end_task(**context):
@@ -46,7 +45,7 @@ with DAG(
         default_args=default_args,
         description='Ежедневный сбор цен облигаций MOEX с загрузкой в Kafka',
         start_date=datetime(2026, 4, 6),
-        schedule='@daily',
+        schedule=None,
         catchup=False,
         max_active_runs=1,
         tags=['moex', 'bonds', 'kafka'],

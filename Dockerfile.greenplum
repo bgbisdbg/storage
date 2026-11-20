@@ -1,0 +1,45 @@
+# Dockerfile.greenplum
+FROM woblerr/greenplum:6.27.1
+
+USER root
+
+# Устанавливаем зависимости для компиляции kafka_fdw
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        postgresql-server-dev-all \
+        librdkafka-dev \
+        git \
+        ca-certificates && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Клонируем и устанавливаем kafka_fdw
+RUN git clone https://github.com/adjust/kafka_fdw.git /tmp/kafka_fdw && \
+    cd /tmp/kafka_fdw && \
+    make USE_PGXS=1 && \
+    make USE_PGXS=1 install && \
+    cd / && \
+    rm -rf /tmp/kafka_fdw
+
+# Удаляем ненужные пакеты, оставляем только librdkafka (он нужен для работы)
+RUN apt-get remove -y \
+        build-essential \
+        postgresql-server-dev-all \
+        git && \
+    apt-get autoremove -y && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Создаем директорию для скриптов инициализации
+RUN mkdir -p /docker-entrypoint-initdb.d
+
+# Копируем скрипт инициализации, который создаст расширение автоматически
+COPY ./greenplum/init/01-kafka-fdw.sql /docker-entrypoint-initdb.d/
+
+# Возвращаемся к пользователю gpadmin
+USER gpadmin
+
+# Healthcheck (оставляем как было)
+HEALTHCHECK --interval=30s --timeout=10s --retries=5 --start-period=60s \
+    CMD pg_isready -U airflow -h localhost || exit 1

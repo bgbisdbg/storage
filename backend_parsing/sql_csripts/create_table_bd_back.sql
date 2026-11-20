@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS rdv.tickers (
 CREATE TABLE IF NOT EXISTS rdv.tickers_bonds (
     tickers_id     SERIAL PRIMARY KEY,
     tickers_bonds  VARCHAR(12) NOT NULL UNIQUE,
-    long_name      VARCHAR(255)
+    long_name      VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 

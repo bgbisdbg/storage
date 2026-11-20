@@ -41,18 +41,16 @@ class Kafka_metods():
             compression_type='gzip'
         )
 
-    def get_consumer(self, group_id: str = 'my_consumer_group'):
+    def get_consumer(self, topic_name):
         """Создаём консьюмера с правильными настройками"""
         return KafkaConsumer(
+            topic_name,
             bootstrap_servers=['localhost:9092'],
-            group_id=group_id,  # ✅ Важно для сохранения offset
-            enable_auto_commit=True,  # ✅ Авто-коммит для простоты
-            auto_offset_reset='earliest',  # ✅ Читать с начала, если нет offset
-            value_deserializer=lambda v: json.loads(v.decode('utf-8')),
-            max_poll_records=500,  # Сколько записей читать за раз
-            max_poll_interval_ms=300000  # 5 минут между poll
+            auto_offset_reset='earliest',
+            enable_auto_commit=False,
+            consumer_timeout_ms=5000, # Пиздец важный параметр без него он будет читать данные без остановки
+            value_deserializer=lambda v: json.loads(v.decode('utf-8'))
         )
-
 
     def get_data_bd(self):
         """Получение данных из базы данных"""
@@ -114,8 +112,7 @@ class Kafka_metods():
         pass
 
 
-km = Kafka_metods()
-consumer = km.get_consumer()
+
 
 
 

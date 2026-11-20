@@ -8,11 +8,12 @@ from datetime import date, timedelta
 
 #
 # from airflow.providers.postgres.hooks.postgres import PostgresHook
+from backend_parsing.parser.norm_request import MyRequest
 
 urls = {
-    'wf_loading_stocks_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
-    'wf_loading_dividends_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
-    'wf_loading_bonds_dag': "https://iss.moex.com/iss/history/engines/stock/markets/bonds/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}"
+    'wf_loading_stocks_kafka_dag': "https://iss.moex.com/iss/history/engines/stock/markets/shares/boards/TQBR/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}",
+    'wf_loading_dividends_kafka_dag': "https://iss.moex.com/iss/securities/{ticker}/dividends.json?iss.meta=off&from={from_date}",
+    'wf_loading_bonds_kafka_dag': "https://iss.moex.com/iss/history/engines/stock/markets/bonds/securities/{ticker}.json?iss.meta=off&from={from_date}&till={to_date}"
 }
 
 # Для отладки
@@ -30,24 +31,19 @@ conn = psycopg.connect(**conn_params)
 
 class Pandas_operator():
 
-    def get_filtered_data_pandas(self, target_colums, moex_columns, moex_data):
+    def get_filtered_data_pandas(self, target_columns, moex_columns, moex_data):
         moex_columns_upper = [col.upper() for col in moex_columns]
-
-        # Нормализуем target_colums в UPPER регистр
-        target_colums_upper = [col.upper() for col in target_colums]
+        target_columns_upper = [col.upper() for col in target_columns]
 
         df = pd.DataFrame(moex_data, columns=moex_columns_upper)
-        # Общие колонки
-        common_cols = [col for col in df.columns if col in target_colums_upper]
 
-        # Фильтруем
-        df_filtered = df[common_cols]
+        common_cols = [col for col in target_columns_upper if col in df.columns]
+        df_filtered = df[common_cols].astype(object).where(pd.notna(df[common_cols]), None)
 
-        # ✅ Возвращаем СПИСОК СТРОК
         return common_cols, df_filtered.values.tolist()
 
 
-class Sql_sripts():
+class SqlSripts():
     #
     # def __init__(self):
     #     self.hook = PostgresHook(postgres_conn_id='postgres-db')
@@ -87,14 +83,18 @@ class Sql_sripts():
         result = self.to_perform(query, only_first_column=True)
         return result
 
-    def sql_select_all_colum(self, target_table):
+    def sql_select_all_colum(self, target_table, scheme=None):
+        if scheme is None:
+            scheme = "'rdv'"
+        else:
+            scheme
         query = f"""
-            SELECT column_name
-            FROM information_schema.columns
-            WHERE table_schema = 'rdv'
-            AND table_name = '{target_table}'
-            ORDER BY ordinal_position
-        """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = {scheme}
+                AND table_name = '{target_table}'
+                ORDER BY ordinal_position
+            """
         result = self.to_perform(query, only_first_column=True)
         return result
 
@@ -122,25 +122,31 @@ class Sql_sripts():
             return self.to_perform(query, rows)
 
 
-class Flow_params():
+class FlowParams():
 
     def flow_column(self, flow_name):
-        if flow_name == 'wf_loading_stocks_dag':  # Поток для цен
+        if flow_name == 'wf_loading_stocks_kafka_dag':  # Поток для цен
             column = 'tickers_name'
             table_name = 'tickers'
             target_table = 'stocks'
             first_key = 'history'
             return column, table_name, target_table, first_key
-        elif flow_name == 'wf_loading_dividends_dag':  # Поток для дивидендов
+        elif flow_name == 'wf_loading_dividends_kafka_dag':  # Поток для дивидендов
             column = 'tickers_name'
             table_name = 'tickers'
             target_table = 'dividends'
             first_key = 'dividends'
             return column, table_name, target_table, first_key
-        elif flow_name == 'wf_loading_bonds_dag':  # Поток по облигациям
+        elif flow_name == 'wf_loading_bonds_kafka_dag':  # Поток по облигациям
             column = 'tickers_bonds'
             table_name = 'tickers_bonds'
             target_table = 'bonds'
+            first_key = 'history'
+            return column, table_name, target_table, first_key
+        elif flow_name == 'wf_loading_tickers_bonds':  # Поток для тикеров облицгаций
+            column = 'tickers_bonds'
+            table_name = 'tickers_bonds'
+            target_table = 'tickers_bonds'
             first_key = 'history'
             return column, table_name, target_table, first_key
 
@@ -148,15 +154,15 @@ class Flow_params():
 class Parser:
 
     def __init__(self):
-        self.sql = Sql_sripts()
-        self.flow_params = Flow_params()
+        self.sql = SqlSripts()
+        self.flow_params = FlowParams()
         self.pand_operator = Pandas_operator()
+        self.request_client = MyRequest()
 
     def get_data(self, conf, from_date=None, to_date=None):
         column, table_name, target_table, first_key = self.flow_params.flow_column(conf)
 
         ticker_list = self.sql.sql_select_target_colum(column, table_name)
-
         target_colums = self.sql.sql_select_all_colum(target_table)
 
         url_template = urls[conf]
@@ -164,11 +170,17 @@ class Parser:
         common_cols = None
 
         for ticker in ticker_list:
-            url = url_template.format(ticker=ticker, from_date=from_date, to_date=to_date)
-            data = requests.get(url).json()
+            url = url_template.format(
+                ticker=ticker,
+                from_date=from_date,
+                to_date=to_date
+            )
+
+            data = self.request_client.get_json(url)
 
             moex_columns = data[first_key]['columns']
             moex_data = data[first_key]['data']
+
             common_cols, filtered_rows = self.pand_operator.get_filtered_data_pandas(
                 target_colums, moex_columns, moex_data
             )
@@ -176,12 +188,12 @@ class Parser:
             all_rows.extend(filtered_rows)
 
         common_cols, all_rows = self.insetr_key_storage(common_cols, all_rows)
-        # Формируем JSON структуру
+
         json_data = {
             "columns": common_cols,
             "data": all_rows
         }
-        print(json_data)
+
         return json_data, target_table
 
     def generate_src_rk(self, row):
@@ -211,7 +223,7 @@ class Parser:
 class Loade():
 
     def __init__(self):
-        self.sql = Sql_sripts()
+        self.sql = SqlSripts()
         self.delta = Parser()
 
     def load_delta(self, name_flow, from_date=None, to_date=None):
@@ -219,3 +231,6 @@ class Loade():
         inserted = self.sql.inser_data(json_data=json_data, table_name=target_table)
         return inserted
 
+
+a = Loade()
+a.load_delta('wf_loading_bonds_kafka_dag', '2026-07-20', '2026-07-24')

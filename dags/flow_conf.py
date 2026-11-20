@@ -11,46 +11,42 @@ from datetime import datetime, date, timedelta
 sys.path.insert(0, '/opt/airflow')
 sys.path.insert(0, '/opt/airflow/backend_parsing')
 
-from backend_parsing.parser.parser_confg import Loade, Sql_sripts, Flow_params
+from backend_parsing.parser.parser_confg import Loade, SqlSripts, FlowParams
 from airflow.providers.postgres.hooks.postgres import PostgresHook
-from backend_parsing.kafka.kafka_conf import Kafka_metods
+from backend_parsing.kafka.kafka_conf import KafkaMetods
+from backend_parsing.parser.pars_bonds import ParsTickerBonds
+
 
 class Flow_metods():
 
     def __init__(self):
-        self.sql = Sql_sripts()
-        self.flow_params = Flow_params()
-        self.kafka = Kafka_metods()
+        self.sql = SqlSripts()
+        self.flow_params = FlowParams()
+        self.kafka = KafkaMetods()
+        self.pars_bonds = ParsTickerBonds()
 
     def get_from_and_to_date(self, **context):
-        dag_id = context['dag'].dag_id
-
-        column, table_name, target_table, first_key = self.flow_params.flow_column(dag_id)
-
-        if dag_id == 'wf_loading_dividends_kafka_dag':
-            time_column = 'registryclosedate'
-        else:
-            time_column = 'tradedate'
-
-        query = f"""
-            SELECT MAX({time_column})
-            FROM rdv.{target_table}
         """
+        По умолчанию from_date=None — Parser сам берёт для каждого тикера
+        его последнюю загруженную дату (или DEFAULT_FROM_DATE для новых тикеров).
 
-        result = self.sql.to_perform(query, only_first_column=True)
+        Разовая дозагрузка: запустить DAG с conf {"from_date": "2022-01-01"}
+        (необязательно "to_date": "YYYY-MM-DD", по умолчанию сегодня).
+        """
+        dag_run = context.get('dag_run')
+        conf = (dag_run.conf if dag_run and dag_run.conf else {}) or {}
 
-        max_date = result[0]
+        from_date = conf.get('from_date')
+        to_date = conf.get('to_date') or date.today().strftime('%Y-%m-%d')
 
-        from_date = max_date.strftime('%Y-%m-%d')
+        for name, value in (('from_date', from_date), ('to_date', to_date)):
+            if value:
+                datetime.strptime(value, '%Y-%m-%d')  # падаем сразу, если формат неверный
 
-        if from_date is None:
-            from_date = (date.today() - timedelta(days=30)).strftime('%Y-%m-%d')
+        if from_date:
+            print(f"Режим дозагрузки: все тикеры с {from_date} по {to_date}")
         else:
-            from_date
-
-        to_date = date.today().strftime('%Y-%m-%d')
-
-        print(f"from_date: {from_date}, to_date: {to_date}")
+            print(f"Обычный режим: для каждого тикера с его последней даты по {to_date}")
         return from_date, to_date
 
     def check_db_connection(self):
@@ -65,14 +61,25 @@ class Flow_metods():
             print(f"❌ PostgreSQL ошибка: {e}")
             raise e
 
+    def check_greenplum_connection(self):
+        try:
+            hook = PostgresHook(postgres_conn_id='greenplum')
+            conn = hook.get_conn()
+            conn.rollback()
+            print("✅ PostgreSQL подключен!")
+            time.sleep(3)
+            return "DB_OK"
+        except Exception as e:
+            print(f"❌ PostgreSQL ошибка: {e}")
+            raise e
+
     def check_kafka_connection(self):
         try:
-            producer = self.kafka.get_producer()
-            producer.close()
+            self.kafka.check_connection()
             return 'kafka_connection✅'
         except Exception as e:
-            return print(f"❌ Ошибка подключения к Kafka: {e}")
-
+            print(f"❌ Ошибка подключения к Kafka: {e}")
+            raise
 
     def start_load(self, from_date, to_date=None, **context):
         dag_id = context['dag'].dag_id
@@ -100,3 +107,7 @@ class Flow_metods():
         print(f"Время завершения: {datetime.now()}")
         time.sleep(3)
         print("✅ Все задачи выполнены успешно!")
+
+    def load_ticker_bonds(self):
+        tiker_bonds = self.pars_bonds.run()
+        return tiker_bonds

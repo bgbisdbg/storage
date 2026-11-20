@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, date
 from airflow import DAG
 from airflow.operators.python import PythonOperator
-from backend_parsing.kafka.kafka_conf import Kafka_metods
+from backend_parsing.kafka.kafka_conf import KafkaMetods
 from flow_conf import Flow_metods
 import time
 
@@ -15,7 +15,7 @@ default_args = {
 }
 
 flow_methods = Flow_metods()
-kafka_metods = Kafka_metods()
+kafka_metods = KafkaMetods()
 
 
 def check_db():
@@ -33,7 +33,8 @@ def load_data(**context):
 
 def load_in_kafka(**context):
     topic_name = 'moex.dividends'
-    kafka_data = kafka_metods.chek_delte(topic_name, **context)
+    group_id = context['dag'].dag_id
+    kafka_data = kafka_metods.chek_delte(topic_name, group_id,  **context)
     return kafka_metods.post_data_kafka(kafka_data, topic_name)
 
 
@@ -46,7 +47,7 @@ with DAG(
         default_args=default_args,
         description='Еженедельный сбор дивидендов MOEX с загрузкой в Kafka',
         start_date=datetime(2026, 4, 6),
-        schedule='0 23 * * 0',
+        schedule=None,
         catchup=False,
         max_active_runs=1,
         tags=['moex', 'dividends', 'kafka'],
