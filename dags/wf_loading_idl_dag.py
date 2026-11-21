@@ -35,7 +35,7 @@ def gp_sql(task_id: str, sql_file: str) -> SQLExecuteQueryOperator:
 
 
 with DAG(
-        dag_id='wf_idl_dag',
+        dag_id='wf_loading_idl_dag',
         default_args=default_args,
         description='Пересчёт слоя IDL в Greenplum: признаки, кривая ОФЗ, сигналы, цели (запускается из мастера после link/bridge)',
         start_date=datetime(2026, 4, 6),

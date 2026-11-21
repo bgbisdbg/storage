@@ -130,7 +130,7 @@ with DAG(
 
     # 5) Слой IDL: признаки, кривая ОФЗ, сигналы, цели
     with TaskGroup(group_id="idl", tooltip="Пересчёт слоя IDL в Greenplum") as idl:
-        trigger("wf_idl_dag")
+        trigger("wf_loading_idl_dag")
 
     end_run_dag = PythonOperator(
         task_id='end_run_dag',
