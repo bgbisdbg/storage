@@ -6,5 +6,11 @@ requests
 psycopg2-binary
 python-dotenv
 
+# psycopg 3: его импортируют dags/flow_conf.py и backend_parsing/parser/parser_confg.py
+psycopg[binary]
+
 # Kafka-клиент (форк kafka-python; код совместим и с оригинальным kafka-python)
 kafka-python-ng==2.2.3
+
+# GigaChat (аналитик по данным BDM)
+gigachat>=0.2,<0.3

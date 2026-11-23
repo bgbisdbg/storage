@@ -8,9 +8,11 @@ from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.operators.weekday import BranchDayOfWeekOperator
 from airflow.utils.task_group import TaskGroup
 from airflow.utils.trigger_rule import TriggerRule
+from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 
 from backend_parsing.kafka.kafka_conf import KafkaMetods
 from flow_conf import Flow_metods
+from greenplum.bdm_analyst import run
 
 default_args = {
     "owner": "Master",
@@ -81,6 +83,9 @@ def join(task_id: str) -> EmptyOperator:
     """Точка схождения после веток: не пропускается, если одна из веток skipped."""
     return EmptyOperator(task_id=task_id, trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS)
 
+def bdm_report(**context):
+    from greenplum.bdm_analyst import run as run_bdm_report
+    return run_bdm_report(**context)
 
 with DAG(
         dag_id='wf_master_daddy_flow',
@@ -91,6 +96,7 @@ with DAG(
         max_active_runs=1,
         tags=["master", "all", "moex"],
         default_args=default_args,
+        template_searchpath=['/opt/airflow/backend_parsing/sql_csripts'],
 ) as dag:
 
     start_run_dag = PythonOperator(
@@ -132,10 +138,19 @@ with DAG(
     with TaskGroup(group_id="idl", tooltip="Пересчёт слоя IDL в Greenplum") as idl:
         trigger("wf_loading_idl_dag")
 
-    end_run_dag = PythonOperator(
-        task_id='end_run_dag',
-        python_callable=end_task
-    )
+        # 6) BDM: создать view и получить выводы аналитика
+    with TaskGroup(group_id="bdm", tooltip="BDM-view и анализ GigaChat") as bdm:
+        create_bdm = SQLExecuteQueryOperator(
+            task_id="create_bdm_views",
+            conn_id="greenplum",
+            sql="bdm.sql",
+        )
+        analyst = PythonOperator(
+            task_id="gigachat_analyst",
+            python_callable=bdm_report,
+        )
+        create_bdm >> analyst
 
-    # ---------- Зависимости ----------
-    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> idl >> end_run_dag
+    end_run_dag = PythonOperator(task_id='end_run_dag', python_callable=end_task)
+
+    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> idl >> bdm >> end_run_dag
