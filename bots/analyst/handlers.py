@@ -6,8 +6,9 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from analyst import queries as q
-from analyst.prompts import SYSTEM_PROMPT
+from analyst.advice_data import OFZ_ADVICE, STOCKS_ADVICE, SUMMARY_PROMPT
 from common import db, llm
+from common.advice import build_sections, compose
 from common.config import owner_ids
 from common.tg import split_message, table_html
 
@@ -18,11 +19,11 @@ router.message.filter(F.from_user.id.in_(owner_ids()))
 
 HELP = (
     "Бот-аналитик (данные слоя BDM)\n"
-    "/report — разбор рынка от GigaChat\n"
-    "/signals — сигналы за последний торговый день\n"
-    "/stocks — ликвидные акции, снимок индикаторов\n"
-    "/bonds — облигации с наибольшим изменением спреда\n"
-    "/stock SBER — снимок по одной акции"
+    "/report - понятный разбор: что покупать, держать, чего избегать (акции и ОФЗ)\n"
+    "/signals - сигналы за последний торговый день\n"
+    "/stocks - ликвидные акции, снимок индикаторов\n"
+    "/bonds - облигации с наибольшим изменением спреда\n"
+    "/stock SBER - снимок по одной акции"
 )
 
 
@@ -33,6 +34,10 @@ async def reply_long(message, text, **kw):
 
 def run_query(sql, params=None):
     return db.fetch(sql, params or {"excl": q.EXCLUDE})
+
+
+def as_dicts(cols, rows):
+    return [dict(zip(cols, r)) for r in rows]
 
 
 @router.message(Command("start", "help"))
@@ -70,19 +75,18 @@ async def one_stock(message: Message, command: CommandObject):
 
 @router.message(Command("report"))
 async def report(message: Message):
-    await message.answer("Собираю данные и спрашиваю GigaChat, это может занять до пары минут…")
+    await message.answer("Собираю данные и считаю вердикты, это может занять до пары минут…")
     try:
         _, d = db.fetch(q.TRADEDATE)
-        parts = [f"Торговый день: {d[0][0]}"]
-        for name, sql in q.REPORT_SECTIONS.items():
-            cols, rows = run_query(sql)
-            lines = [" | ".join(cols)] + [" | ".join("" if v is None else str(v) for v in r) for r in rows]
-            if not rows:
-                lines.append("(нет данных)")
-            parts.append(f"## {name}\n" + "\n".join(lines))
-        text = await llm.ask(SYSTEM_PROMPT, "\n\n".join(parts))
+        s_cols, s_rows = run_query(STOCKS_ADVICE)
+        o_cols, o_rows = db.fetch(OFZ_ADVICE)
+        facts, body = build_sections(as_dicts(s_cols, s_rows), as_dicts(o_cols, o_rows))
+        data = (f"Торговый день: {d[0][0]}\n"
+                f"Вердикты по акциям (сколько бумаг): {facts['stocks']}\n"
+                f"Вердикты по ОФЗ (сколько бумаг): {facts['ofz']}")
+        summary = await llm.ask(SUMMARY_PROMPT, data)
     except Exception:
         log.exception("report failed")
         await message.answer("Не получилось построить отчёт, подробности в логах контейнера.")
         return
-    await reply_long(message, html.escape(text))
+    await reply_long(message, html.escape(compose(summary, body)))
