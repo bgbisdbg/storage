@@ -8,7 +8,6 @@ from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.operators.weekday import BranchDayOfWeekOperator
 from airflow.utils.task_group import TaskGroup
 from airflow.utils.trigger_rule import TriggerRule
-from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 
 from backend_parsing.kafka.kafka_conf import KafkaMetods
 from flow_conf import Flow_metods
@@ -134,15 +133,9 @@ with DAG(
     with TaskGroup(group_id="idl", tooltip="Пересчёт слоя IDL в Greenplum") as idl:
         trigger("wf_loading_idl_dag")
 
-    # 6) BDM: создать view, получить выводы аналитика и отправить их в Telegram
-    with TaskGroup(group_id="bdm", tooltip="BDM-view, анализ GigaChat и отправка в Telegram") as bdm:
-        create_bdm = SQLExecuteQueryOperator(
-            task_id="create_bdm_views",
-            conn_id="greenplum",
-            sql="bdm.sql",
-        )
-        analyst_report = trigger("wf_bot_analyst_report")
-        create_bdm >> analyst_report
+    # 6) BDM: отчёт аналитика в Telegram (view bdm.* создаются раз из bdm.sql, данные они читают актуальные)
+    with TaskGroup(group_id="bdm", tooltip="Анализ GigaChat и отправка в Telegram") as bdm:
+        trigger("wf_bot_analyst_report")
 
     end_run_dag = PythonOperator(task_id='end_run_dag', python_callable=end_task)
 
