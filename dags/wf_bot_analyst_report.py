@@ -38,6 +38,23 @@ def split_message(text, limit=TG_LIMIT):
     return parts
 
 
+def report_targets():
+    """Куда слать отчёт: [(chat_id, thread_id или None)].
+
+    Если задан TELEGRAM_REPORT_CHAT_ID - только в эту группу (и в тему
+    TELEGRAM_REPORT_THREAD_ID, если она указана). Иначе - владельцам из
+    TELEGRAM_OWNER_IDS (личные сообщения).
+    """
+    chat = os.environ.get("TELEGRAM_REPORT_CHAT_ID", "").strip()
+    if chat:
+        thread = os.environ.get("TELEGRAM_REPORT_THREAD_ID", "").strip()
+        if thread and not thread.isdigit():
+            raise ValueError("TELEGRAM_REPORT_THREAD_ID должен быть числом (номер темы)")
+        return [(chat, int(thread) if thread else None)]
+    raw_ids = os.environ.get("TELEGRAM_OWNER_IDS", "").replace(" ", "")
+    return [(x, None) for x in raw_ids.split(",") if x]
+
+
 def build_report(**context):
     """Таблицы BDM -> GigaChat. Текст отчёта попадает в XCom."""
     from greenplum.bdm_analyst import run
@@ -50,17 +67,21 @@ def send_telegram(ti, ds, **context):
         raise ValueError("Отчёт пустой, нечего отправлять")
 
     token = os.environ.get("ANALYST_BOT_TOKEN", "").strip()
-    raw_ids = os.environ.get("TELEGRAM_OWNER_IDS", "").replace(" ", "")
-    chat_ids = [x for x in raw_ids.split(",") if x]
-    if not token or not chat_ids:
-        raise ValueError("В .env не заданы ANALYST_BOT_TOKEN или TELEGRAM_OWNER_IDS")
+    targets = report_targets()
+    if not token or not targets:
+        raise ValueError(
+            "В .env не заданы ANALYST_BOT_TOKEN и TELEGRAM_REPORT_CHAT_ID (или TELEGRAM_OWNER_IDS)"
+        )
 
     text = f"Отчёт аналитика за {ds}\n\n{report}"
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    for chat_id in chat_ids:
+    for chat_id, thread_id in targets:
         for part in split_message(text):
+            payload = {"chat_id": chat_id, "text": part}
+            if thread_id is not None:
+                payload["message_thread_id"] = thread_id
             try:
-                r = requests.post(url, json={"chat_id": chat_id, "text": part}, timeout=30)
+                r = requests.post(url, json=payload, timeout=30)
             except requests.RequestException as exc:
                 # в тексте исключения requests есть URL с токеном, в лог его не пишем
                 raise RuntimeError(f"Ошибка сети при отправке в Telegram: {type(exc).__name__}") from None
