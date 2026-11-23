@@ -241,6 +241,21 @@ services:
     networks:
       - airflow_network
 
+  bot_analyst:
+    build: ./bots
+    command: python -m analyst.main
+    env_file:
+      - .env
+    environment:
+      GP_HOST: greenplum
+      GP_PORT: "5432"
+    depends_on:
+      greenplum:
+        condition: service_healthy
+    restart: always
+    networks:
+      - airflow_network
+
   init:
     build: .
     entrypoint: /bin/bash
