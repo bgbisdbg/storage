@@ -151,6 +151,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
+      - ./bots:/opt/airflow/bots:ro
     command: webserver
     depends_on:
       postgres:
@@ -192,6 +193,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
+      - ./bots:/opt/airflow/bots:ro
     command: scheduler
     depends_on:
       - postgres
@@ -230,6 +232,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
+      - ./bots:/opt/airflow/bots:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -270,6 +273,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
+      - ./bots:/opt/airflow/bots:ro
     command:
       - -c
       - |
