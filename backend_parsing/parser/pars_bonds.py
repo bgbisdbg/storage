@@ -1,7 +1,7 @@
-import requests
 import pandas as pd
 from io import BytesIO
 
+from backend_parsing.parser.norm_request import moex_get
 from backend_parsing.parser.parser_confg import SqlSripts
 
 URL = "https://web.moex.com/moex-web-icdb-api/api/v2/export/ru_securities-list?Format.Type=csv&Data.Direction=asc&Data.Language=ru&Format.Delimiter=semicolon"
@@ -10,7 +10,7 @@ URL = "https://web.moex.com/moex-web-icdb-api/api/v2/export/ru_securities-list?F
 class ParsTickerBonds():
     def load_moex_securities_list(self, url: str) -> pd.DataFrame:
         headers = {"User-Agent": "Mozilla/5.0"}
-        resp = requests.get(url, headers=headers, timeout=60)
+        resp = moex_get(url, headers=headers, timeout=60)
         resp.raise_for_status()
 
         return pd.read_csv(
