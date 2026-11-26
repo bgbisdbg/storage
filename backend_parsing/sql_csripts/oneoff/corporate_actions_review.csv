@@ -1,0 +1,4 @@
+secid,hk_ticker,effective_date,split_coef,verification_status,source_note,checked_by
+BELU,e68434644372e6d29a06eca5692bcbba,2024-08-22,,pending,Need issuer or exchange confirmation; do not infer coefficient only from price ratio,
+GEMA,768f10e23a0913eb24a5be18b27259f4,2024-02-08,,pending,Need issuer or exchange confirmation; do not infer coefficient only from price ratio,
+URKZ,08a86d395769988e7dcc8b9cc49dd777,2025-08-05,,pending,Need issuer or exchange confirmation; do not infer coefficient only from price ratio,
