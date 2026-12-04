@@ -1,0 +1,4 @@
+secid,hk_ticker,effective_date,split_coef,verification_status,source_note,checked_by
+URKZ,08a86d395769988e7dcc8b9cc49dd777,2025-08-05,100,verified_primary,"MOEX notice 2025-08-04 (moex.com/n92512): split 1:100 from 2025-08-05; reference price 301.00 equals 30100/100",assistant_web_check_needs_owner_review
+BELU,e68434644372e6d29a06eca5692bcbba,2024-08-22,8,secondary_source_pending_primary,"Third-party posts indicate 1:8; confirm with issuer or MOEX notice. Also check a possible second split in 2026: a March 2026 post mentions price 311 and about 39 after 1:8; the jump audit shows no 2026 BELU jump",assistant_web_check
+GEMA,768f10e23a0913eb24a5be18b27259f4,2024-02-08,10,secondary_source_pending_primary,"Third-party reference lists split 1/10 on 2024-02-08 and shareholders approving the split on 2023-12-18; confirm with issuer or MOEX notice",assistant_web_check
