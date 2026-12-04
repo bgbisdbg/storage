@@ -50,3 +50,25 @@ WHERE NOT EXISTS (
     WHERE hk_ticker = '08a86d395769988e7dcc8b9cc49dd777'
       AND effective_date = DATE '2025-08-05'
 );
+
+-- BELU (НоваБев Групп): допэмиссия 7 новых акций на 1 имеющуюся (x8), не дробление, поэтому в списке ISS splits её нет.
+-- Последний день торгов 15.08.2024, торги возобновились 22.08.2024; цена упала примерно в 8 раз.
+-- Коэффициент 8 взят из вторичных источников (новости и блоги), уведомление биржи https://www.moex.com/n71736
+-- подтверждает только саму допэмиссию. Пока нет первоисточника с коэффициентом, статус
+-- secondary_source_pending_primary: запись в расчёт idl не попадает.
+-- Повышение статуса после проверки (INSERT ниже не перезапишет существующую строку):
+--   UPDATE dict.corporate_action SET verification_status = 'verified_primary', checked_by = '<кто проверил>', checked_at = now()
+--   WHERE hk_ticker = 'e68434644372e6d29a06eca5692bcbba' AND effective_date = DATE '2024-08-22';
+INSERT INTO dict.corporate_action (
+    hk_ticker, secid, effective_date, action_type, split_coef,
+    verification_status, source_system, source_ref, source_note, checked_by, checked_at
+)
+SELECT 'e68434644372e6d29a06eca5692bcbba', 'BELU', DATE '2024-08-22', 'split', 8,
+       'secondary_source_pending_primary', 'manual', 'https://www.moex.com/n71736',
+       'Bonus issue 7 new shares per 1 (total x8), last trading day 2024-08-15, trading resumed 2024-08-22; ratio from secondary sources, price check residual about +22%',
+       'assistant_web_check_needs_owner_review', now()
+WHERE NOT EXISTS (
+    SELECT 1 FROM dict.corporate_action
+    WHERE hk_ticker = 'e68434644372e6d29a06eca5692bcbba'
+      AND effective_date = DATE '2024-08-22'
+);
