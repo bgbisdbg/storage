@@ -17,6 +17,10 @@
 --   близко (±15%) к 5, 10, 20, 25, 50, 100, 1000, 5000 или к обратному числу,
 --   это сплит с коэффициентом split_coef (10 = 1 акция -> 10 акций).
 --   Прошлые цены делятся на split_coef, прошлые объёмы умножаются (adj_volume).
+-- Подтверждённые корпоративные действия из dict.corporate_action
+--   (verification_status = 'verified_primary') применяются в первый день со сделками
+--   >= effective_date и заменяют автоопределение на ту же дату бумаги.
+--   Автоопределение на остальных датах не меняется.
 -- return_1d = close / (close_накануне / split_coef - D) - 1  (то же, что по adj_close).
 -- =====================================================================
 
@@ -46,12 +50,34 @@ split_k AS (           -- кандидаты коэффициентов спли
     UNION ALL
     SELECT 1 / k::NUMERIC FROM (VALUES (5),(10),(20),(25),(50),(100),(1000),(5000)) v(k)
 ),
-splits AS (
+auto_splits AS (
     SELECT t.hk_ticker, t.tradedate, max(s.k) AS split_coef
     FROM traded0 t
     JOIN split_k s
       ON t.raw_prev_close / t.close_price BETWEEN s.k * 0.85 AND s.k * 1.15
     GROUP BY t.hk_ticker, t.tradedate
+),
+override_splits AS (   -- подтверждённые записи справочника; несколько действий в один день перемножаются
+    SELECT x.hk_ticker, x.apply_date AS tradedate,
+           round(exp(sum(ln(x.split_coef))), 12) AS split_coef
+    FROM (
+        SELECT o.hk_ticker, o.effective_date, o.split_coef, min(t.tradedate) AS apply_date
+        FROM dict.corporate_action o
+        JOIN traded0 t ON t.hk_ticker = o.hk_ticker AND t.tradedate >= o.effective_date
+        WHERE o.verification_status = 'verified_primary'
+        GROUP BY o.hk_ticker, o.effective_date, o.split_coef
+    ) x
+    GROUP BY x.hk_ticker, x.apply_date
+),
+splits AS (
+    SELECT hk_ticker, tradedate, split_coef FROM override_splits
+    UNION ALL
+    SELECT a.hk_ticker, a.tradedate, a.split_coef
+    FROM auto_splits a
+    WHERE NOT EXISTS (
+        SELECT 1 FROM override_splits o
+        WHERE o.hk_ticker = a.hk_ticker AND o.tradedate = a.tradedate
+    )
 ),
 traded AS (
     SELECT t.hk_ticker, t.tradedate, t.close_price,

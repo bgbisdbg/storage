@@ -55,6 +55,9 @@ with DAG(
         python_callable=check_greenplum
     )
 
+    # справочники (схема dict) не пересобираются вместе с idl
+    create_dict = gp_sql('create_dict', 'dict_create.sql')
+
     create_idl = gp_sql('create_idl', 'idl_create.sql')
 
     # акции
@@ -89,7 +92,7 @@ with DAG(
     )
 
     # ---------- Зависимости (те же, что были в wf_update_link_bbridge_dag) ----------
-    start_run_dag >> check_gp >> create_idl
+    start_run_dag >> check_gp >> create_dict >> create_idl
     # акции
     create_idl >> load_idl_stock_daily >> load_idl_stock_features
     # облигации и кривая ОФЗ
