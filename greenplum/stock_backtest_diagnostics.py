@@ -18,6 +18,43 @@ def _mean_pct(s):
     return float(s.mean() * 100) if len(s) else None
 
 
+def robust_stats(net):
+    """Outlier-resistant view of net returns (fractions); values in percent."""
+    n = len(net)
+    if n == 0:
+        return None
+    lo, hi = net.quantile([.01, .99])
+    k = int(n * 0.01)
+    ordered = net.sort_values()
+    core = ordered.iloc[k:n - k] if n - 2 * k > 0 else ordered
+    top = ordered.iloc[n - max(k, 1):]
+    total = float(net.sum())
+    return dict(observations=n,
+                mean_net_pct=float(net.mean() * 100),
+                median_net_pct=float(net.median() * 100),
+                winsorized_mean_pct=float(net.clip(lo, hi).mean() * 100),
+                trimmed_mean_pct=float(core.mean() * 100),
+                top1pct_observations=int(len(top)),
+                top1pct_share_of_total_net_pct=float(top.sum() / total * 100) if total > 0 else None)
+
+
+def liquidity_report(x, thresholds):
+    """Results by minimum trailing-20-session median turnover (RUB) known at signal date."""
+    rows = []
+    for thr in sorted(set(float(t) for t in thresholds)):
+        sub = x if thr == 0 else x.loc[x.liq20.ge(thr)]
+        buy = sub.loc[sub.verdict.eq('BUY')]
+        rows.append(dict(min_median_value=thr, observations=len(sub),
+                         tickers=int(sub.hk_ticker.nunique()),
+                         all_mean_net_pct=_mean_pct(sub.net),
+                         buy_observations=len(buy),
+                         buy_tickers=int(buy.hk_ticker.nunique()),
+                         buy_mean_net_pct=_mean_pct(buy.net),
+                         buy_median_net_pct=float(buy.net.median() * 100) if len(buy) else None,
+                         buy_winsorized_mean_pct=(robust_stats(buy.net) or {}).get('winsorized_mean_pct')))
+    return rows
+
+
 def gap_report(x, ok, allowed_days):
     """Compare trades kept and excluded by the calendar-gap filter."""
     out = x.loc[~ok]
@@ -35,22 +72,33 @@ def gap_report(x, ok, allowed_days):
                 all_buy_mean_net_pct=_mean_pct(x.net[x.verdict.eq('BUY')]))
 
 
+def _check_nonneg(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not np.isfinite(value) or value < 0:
+        raise ValueError(f'Invalid {name}')
+
+
 def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
-             max_gap_extra_days=None):
+             max_gap_extra_days=None, min_median_value=None, liquidity_scenarios=None):
     if not 0 <= cost_bps < 1000 or not np.isfinite(cost_bps):
         raise ValueError('Invalid cost_bps')
     if not horizons or any(type(h) is not int or not 1 <= h <= 252 for h in horizons):
         raise ValueError('Invalid horizons')
     if type(top_n) is not int or not 1 <= top_n <= 50:
         raise ValueError('Invalid top_n')
-    if isinstance(min_price, bool) or not isinstance(min_price, (int, float)) \
-            or not np.isfinite(min_price) or min_price < 0:
-        raise ValueError('Invalid min_price')
-    if max_gap_extra_days is not None and (
-            isinstance(max_gap_extra_days, bool)
-            or not isinstance(max_gap_extra_days, (int, float))
-            or not np.isfinite(max_gap_extra_days) or max_gap_extra_days < 0):
-        raise ValueError('Invalid max_gap_extra_days')
+    _check_nonneg(min_price, 'min_price')
+    if max_gap_extra_days is not None:
+        _check_nonneg(max_gap_extra_days, 'max_gap_extra_days')
+    if min_median_value is not None:
+        _check_nonneg(min_median_value, 'min_median_value')
+    if liquidity_scenarios is not None:
+        if not isinstance(liquidity_scenarios, (list, tuple)) or not 1 <= len(liquidity_scenarios) <= 10:
+            raise ValueError('Invalid liquidity_scenarios')
+        for t in liquidity_scenarios:
+            _check_nonneg(t, 'liquidity_scenarios')
+    if (min_median_value is not None or liquidity_scenarios is not None) \
+            and 'value' not in source.columns:
+        raise ValueError('Column value is required for liquidity options')
     d = source.sort_values(['hk_ticker', 'tradedate']).reset_index(drop=True).copy()
     d['tradedate'] = pd.to_datetime(d.tradedate, errors='raise')
     if d[['hk_ticker', 'tradedate']].isna().any().any():
@@ -61,6 +109,12 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
     for c in cols:
         d[c] = pd.to_numeric(d[c], errors='coerce').replace([np.inf, -np.inf], np.nan)
     valid = d[cols].notna().all(axis=1) & d.adj_close.gt(0)
+    if 'value' in d.columns:
+        d['value'] = pd.to_numeric(d['value'], errors='coerce')
+        d['liq20'] = d.groupby('hk_ticker', sort=False)['value'].transform(
+            lambda s: s.rolling(20, min_periods=10).median())
+    else:
+        d['liq20'] = np.nan
     score = (np.where(d.adj_close > d.sma_200, 1, -1)
              + np.where(d.adj_close > d.sma_50, 1, -1)
              + np.where(d.macd_hist > 0, 1, -1)
@@ -73,6 +127,7 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
     result = dict(rows=len(d), invalid_signal_rows=int((~valid).sum()),
                   min_price=float(min_price),
                   max_gap_extra_days=None if max_gap_extra_days is None else float(max_gap_extra_days),
+                  min_median_value=None if min_median_value is None else float(min_median_value),
                   horizons=[])
     for h in sorted(set(horizons)):
         x = d.copy()
@@ -81,6 +136,9 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
         mask = valid & x.entry_price.gt(0) & x.exit_price.gt(0)
         # min_price: drop trades with entry/exit price below threshold (penny tick noise)
         mask &= x.entry_price.ge(min_price) & x.exit_price.ge(min_price)
+        if min_median_value is not None:
+            # Pre-trade liquidity: trailing median turnover known at the signal date.
+            mask &= x.liq20.ge(min_median_value)
         x = x.loc[mask].copy()
         if x.empty:
             result['horizons'].append(dict(horizon_sessions=h, observations=0))
@@ -136,6 +194,12 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
             same_date_buy_minus_other=dict(paired_dates=len(excess),
                 mean_daily_excess_pp=float(excess.mean() * 100) if len(excess) else None,
                 median_daily_excess_pp=float(excess.median() * 100) if len(excess) else None))
+        buy_all = x.loc[x.verdict.eq('BUY')]
+        block['robust'] = dict(
+            all=robust_stats(x.net), buy=robust_stats(buy_all.net),
+            buy_by_year={str(y): robust_stats(g.net) for y, g in buy_all.groupby(buy_all.tradedate.dt.year)})
+        if liquidity_scenarios is not None:
+            block['liquidity_scenarios'] = liquidity_report(x, liquidity_scenarios)
         if gap is not None:
             block['gap_filter'] = gap
         result['horizons'].append(block)
