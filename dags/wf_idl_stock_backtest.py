@@ -21,12 +21,14 @@ def run(**context):
     horizons = conf.get('horizons', [5, 20])
     cost_bps = float(conf.get('cost_bps_per_side', 10))
     top_n = conf.get('top_n', 10)
+    # 0 = без фильтра; например {"min_price": 1} убирает копеечные бумаги
+    min_price = conf.get('min_price', 0)
     # Validate configuration before reading the database.
     empty = pd.DataFrame(columns=['hk_ticker', 'secid', 'tradedate', 'adj_close',
                                   'sma_50', 'sma_200', 'macd_hist', 'rsi_14'])
     if not isinstance(horizons, list):
         raise ValueError('horizons must be a list')
-    diagnose(empty, horizons, cost_bps, top_n)
+    diagnose(empty, horizons, cost_bps, top_n, min_price)
     conn = PostgresHook(postgres_conn_id='greenplum').get_conn()
     try:
         conn.set_session(readonly=True)
@@ -40,7 +42,7 @@ def run(**context):
     df = df.loc[~df.secid.isin(excluded)].copy()
     if df.empty:
         raise ValueError('No IDL stock history')
-    report = diagnose(df, horizons, cost_bps, top_n)
+    report = diagnose(df, horizons, cost_bps, top_n, min_price)
     summary = []
     for block in report['horizons']:
         horizon = block['horizon_sessions']
@@ -57,6 +59,7 @@ def run(**context):
                          horizon, section, json.dumps(value, ensure_ascii=False, allow_nan=False))
     result = dict(source='idl.stock_features', first_date=str(df.tradedate.min()),
         last_date=str(df.tradedate.max()), cost_bps_per_side=cost_bps,
+        min_price=report['min_price'],
         rows=report['rows'], invalid_signal_rows=report['invalid_signal_rows'], summary=summary,
         limitations=[
             'Overlapping observations, not independent trades or portfolio returns.',
