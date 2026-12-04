@@ -9,10 +9,15 @@ from airflow.operators.python import PythonOperator
 from greenplum.stock_backtest_diagnostics import diagnose
 
 SQL = """
-SELECT hk_ticker, secid, tradedate, adj_close, sma_50, sma_200, macd_hist, rsi_14
-FROM idl.stock_features
-ORDER BY hk_ticker, tradedate
+SELECT f.hk_ticker, f.secid, f.tradedate, f.adj_close, f.sma_50, f.sma_200,
+       f.macd_hist, f.rsi_14, d.value
+FROM idl.stock_features f
+LEFT JOIN idl.stock_daily d
+       ON d.hk_ticker = f.hk_ticker AND d.tradedate = f.tradedate
+ORDER BY f.hk_ticker, f.tradedate
 """
+
+DEFAULT_LIQUIDITY_SCENARIOS = [0, 1000000, 10000000, 50000000, 100000000]
 
 
 def run(**context):
@@ -25,12 +30,16 @@ def run(**context):
     min_price = conf.get('min_price', 0)
     # None = без фильтра; например {"max_gap_extra_days": 7} отсекает сделки через дыры в данных
     max_gap_extra_days = conf.get('max_gap_extra_days')
+    # None = без фильтра; например {"min_median_value": 10000000} = медиана оборота за 20 сессий не ниже 10 млн руб.
+    min_median_value = conf.get('min_median_value')
+    liquidity_scenarios = conf.get('liquidity_scenarios', DEFAULT_LIQUIDITY_SCENARIOS)
     # Validate configuration before reading the database.
     empty = pd.DataFrame(columns=['hk_ticker', 'secid', 'tradedate', 'adj_close',
-                                  'sma_50', 'sma_200', 'macd_hist', 'rsi_14'])
+                                  'sma_50', 'sma_200', 'macd_hist', 'rsi_14', 'value'])
     if not isinstance(horizons, list):
         raise ValueError('horizons must be a list')
-    diagnose(empty, horizons, cost_bps, top_n, min_price, max_gap_extra_days)
+    diagnose(empty, horizons, cost_bps, top_n, min_price, max_gap_extra_days,
+             min_median_value, liquidity_scenarios)
     conn = PostgresHook(postgres_conn_id='greenplum').get_conn()
     try:
         conn.set_session(readonly=True)
@@ -44,7 +53,8 @@ def run(**context):
     df = df.loc[~df.secid.isin(excluded)].copy()
     if df.empty:
         raise ValueError('No IDL stock history')
-    report = diagnose(df, horizons, cost_bps, top_n, min_price, max_gap_extra_days)
+    report = diagnose(df, horizons, cost_bps, top_n, min_price, max_gap_extra_days,
+                      min_median_value, liquidity_scenarios)
     summary = []
     for block in report['horizons']:
         horizon = block['horizon_sessions']
@@ -62,13 +72,14 @@ def run(**context):
     result = dict(source='idl.stock_features', first_date=str(df.tradedate.min()),
         last_date=str(df.tradedate.max()), cost_bps_per_side=cost_bps,
         min_price=report['min_price'], max_gap_extra_days=report['max_gap_extra_days'],
+        min_median_value=report['min_median_value'],
         rows=report['rows'], invalid_signal_rows=report['invalid_signal_rows'], summary=summary,
         limitations=[
             'Overlapping observations, not independent trades or portfolio returns.',
             'Sessions are available rows per ticker, not a common market calendar.',
             'Signals are unchanged SMA/MACD/RSI rules; report-bot parity is not established.',
             'Corporate adjustments include heuristic split detection; not point-in-time audited.',
-            'No historical liquidity filter, taxes, execution simulation or formal significance tests.',
+            'Liquidity is an optional turnover filter and report; no order-book depth, slippage model, taxes or formal significance tests.',
             'Ticker extremes rank ticker/verdict groups without a minimum sample size.',
             'Same-date comparison equally weights paired dates; it is not portfolio PnL.',
             'Period groups use signal date; outcomes may extend beyond the period.',
