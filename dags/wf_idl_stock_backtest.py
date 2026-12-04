@@ -23,12 +23,14 @@ def run(**context):
     top_n = conf.get('top_n', 10)
     # 0 = без фильтра; например {"min_price": 1} убирает копеечные бумаги
     min_price = conf.get('min_price', 0)
+    # None = без фильтра; например {"max_gap_extra_days": 7} отсекает сделки через дыры в данных
+    max_gap_extra_days = conf.get('max_gap_extra_days')
     # Validate configuration before reading the database.
     empty = pd.DataFrame(columns=['hk_ticker', 'secid', 'tradedate', 'adj_close',
                                   'sma_50', 'sma_200', 'macd_hist', 'rsi_14'])
     if not isinstance(horizons, list):
         raise ValueError('horizons must be a list')
-    diagnose(empty, horizons, cost_bps, top_n, min_price)
+    diagnose(empty, horizons, cost_bps, top_n, min_price, max_gap_extra_days)
     conn = PostgresHook(postgres_conn_id='greenplum').get_conn()
     try:
         conn.set_session(readonly=True)
@@ -42,7 +44,7 @@ def run(**context):
     df = df.loc[~df.secid.isin(excluded)].copy()
     if df.empty:
         raise ValueError('No IDL stock history')
-    report = diagnose(df, horizons, cost_bps, top_n, min_price)
+    report = diagnose(df, horizons, cost_bps, top_n, min_price, max_gap_extra_days)
     summary = []
     for block in report['horizons']:
         horizon = block['horizon_sessions']
@@ -59,7 +61,7 @@ def run(**context):
                          horizon, section, json.dumps(value, ensure_ascii=False, allow_nan=False))
     result = dict(source='idl.stock_features', first_date=str(df.tradedate.min()),
         last_date=str(df.tradedate.max()), cost_bps_per_side=cost_bps,
-        min_price=report['min_price'],
+        min_price=report['min_price'], max_gap_extra_days=report['max_gap_extra_days'],
         rows=report['rows'], invalid_signal_rows=report['invalid_signal_rows'], summary=summary,
         limitations=[
             'Overlapping observations, not independent trades or portfolio returns.',
@@ -70,6 +72,7 @@ def run(**context):
             'Ticker extremes rank ticker/verdict groups without a minimum sample size.',
             'Same-date comparison equally weights paired dates; it is not portfolio PnL.',
             'Period groups use signal date; outcomes may extend beyond the period.',
+            'Gap filter uses the future exit date (look-ahead); real halts would trap a position, see gap_filter section.',
             'Detailed diagnostics are in task logs, not XCom. No tables are modified.',
             'Results are exploratory, not out-of-sample evidence of profitability.'
         ])

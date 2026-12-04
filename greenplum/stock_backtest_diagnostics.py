@@ -1,4 +1,6 @@
 """Read-only signal diagnostics. No database or Airflow imports."""
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -12,7 +14,29 @@ def stats(g):
                 quantiles_net_pct={str(k): float(v * 100) for k, v in q.items()})
 
 
-def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
+def _mean_pct(s):
+    return float(s.mean() * 100) if len(s) else None
+
+
+def gap_report(x, ok, allowed_days):
+    """Compare trades kept and excluded by the calendar-gap filter."""
+    out = x.loc[~ok]
+    buy = out.verdict.eq('BUY')
+    return dict(max_calendar_days=int(allowed_days), total_observations=len(x),
+                excluded_observations=len(out),
+                excluded_pct=float(len(out) / len(x) * 100) if len(x) else 0.0,
+                excluded_tickers=int(out.hk_ticker.nunique()),
+                excluded_mean_net_pct=_mean_pct(out.net),
+                excluded_median_net_pct=float(out.net.median() * 100) if len(out) else None,
+                excluded_buy_observations=int(buy.sum()),
+                excluded_buy_mean_net_pct=_mean_pct(out.net[buy]),
+                kept_mean_net_pct=_mean_pct(x.net[ok]),
+                kept_buy_mean_net_pct=_mean_pct(x.net[ok & x.verdict.eq('BUY')]),
+                all_buy_mean_net_pct=_mean_pct(x.net[x.verdict.eq('BUY')]))
+
+
+def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0,
+             max_gap_extra_days=None):
     if not 0 <= cost_bps < 1000 or not np.isfinite(cost_bps):
         raise ValueError('Invalid cost_bps')
     if not horizons or any(type(h) is not int or not 1 <= h <= 252 for h in horizons):
@@ -22,6 +46,11 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
     if isinstance(min_price, bool) or not isinstance(min_price, (int, float)) \
             or not np.isfinite(min_price) or min_price < 0:
         raise ValueError('Invalid min_price')
+    if max_gap_extra_days is not None and (
+            isinstance(max_gap_extra_days, bool)
+            or not isinstance(max_gap_extra_days, (int, float))
+            or not np.isfinite(max_gap_extra_days) or max_gap_extra_days < 0):
+        raise ValueError('Invalid max_gap_extra_days')
     d = source.sort_values(['hk_ticker', 'tradedate']).reset_index(drop=True).copy()
     d['tradedate'] = pd.to_datetime(d.tradedate, errors='raise')
     if d[['hk_ticker', 'tradedate']].isna().any().any():
@@ -42,14 +71,15 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
     d['entry_price'] = grouped.adj_close.shift(-1)
     d['entry_date'] = grouped.tradedate.shift(-1)
     result = dict(rows=len(d), invalid_signal_rows=int((~valid).sum()),
-                  min_price=float(min_price), horizons=[])
+                  min_price=float(min_price),
+                  max_gap_extra_days=None if max_gap_extra_days is None else float(max_gap_extra_days),
+                  horizons=[])
     for h in sorted(set(horizons)):
         x = d.copy()
         x['exit_price'] = grouped.adj_close.shift(-(h + 1))
         x['exit_date'] = grouped.tradedate.shift(-(h + 1))
         mask = valid & x.entry_price.gt(0) & x.exit_price.gt(0)
-        # min_price: отбрасываем сделки с ценой входа/выхода ниже порога
-        # (копеечные бумаги: тик 0.01 при цене 0.02 даёт -50%). 0 = без фильтра.
+        # min_price: drop trades with entry/exit price below threshold (penny tick noise)
         mask &= x.entry_price.ge(min_price) & x.exit_price.ge(min_price)
         x = x.loc[mask].copy()
         if x.empty:
@@ -59,6 +89,17 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
         cost = cost_bps / 10000
         x['net'] = (1 + x.gross) * (1 - cost) / (1 + cost) - 1
         x['calendar_days'] = (x.exit_date - x.entry_date).dt.days
+        gap = None
+        if max_gap_extra_days is not None:
+            # Data-hole filter. Uses the future exit date (look-ahead): real trading halts
+            # would trap the position, so the report compares kept vs excluded trades.
+            allowed = math.ceil(h * 7 / 5) + max_gap_extra_days
+            ok = x.calendar_days.le(allowed)
+            gap = gap_report(x, ok, allowed)
+            x = x.loc[ok].copy()
+            if x.empty:
+                result['horizons'].append(dict(horizon_sessions=h, observations=0, gap_filter=gap))
+                continue
         periods = []
         for label, key in [('year', x.tradedate.dt.year.astype(str)),
                            ('quarter', x.tradedate.dt.to_period('Q').astype(str))]:
@@ -88,11 +129,14 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
                        calendar_days_p95=float(x.calendar_days.quantile(.95)),
                        calendar_days_max=int(x.calendar_days.max()),
                        mean_entry_delay_days=float((x.entry_date - x.tradedate).dt.days.mean()))
-        result['horizons'].append(dict(horizon_sessions=h, observations=len(x),
+        block = dict(horizon_sessions=h, observations=len(x),
             overall=stats(x), by_verdict=[dict(verdict=v, **stats(g)) for v, g in x.groupby('verdict')],
             by_period=periods, ticker_extremes=ranked[:top_n] + ranked[-top_n:],
             quality=quality, extremes=extremes, cost_scenarios=stress,
             same_date_buy_minus_other=dict(paired_dates=len(excess),
                 mean_daily_excess_pp=float(excess.mean() * 100) if len(excess) else None,
-                median_daily_excess_pp=float(excess.median() * 100) if len(excess) else None)))
+                median_daily_excess_pp=float(excess.median() * 100) if len(excess) else None))
+        if gap is not None:
+            block['gap_filter'] = gap
+        result['horizons'].append(block)
     return result
