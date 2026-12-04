@@ -151,7 +151,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
-      - ./bots:/opt/airflow/bots:ro
+      - ./services:/opt/airflow/services:ro
     command: webserver
     depends_on:
       postgres:
@@ -193,7 +193,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
-      - ./bots:/opt/airflow/bots:ro
+      - ./services:/opt/airflow/services:ro
     command: scheduler
     depends_on:
       - postgres
@@ -232,7 +232,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
-      - ./bots:/opt/airflow/bots:ro
+      - ./services:/opt/airflow/services:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -244,8 +244,10 @@ services:
     networks:
       - airflow_network
 
+  # Отключён профилем: не стартует без --profile telegram
   bot_analyst:
-    build: ./bots
+    build: ./services/telegram_bot
+    profiles: ["telegram"]
     command: python -m analyst.main
     env_file:
       - .env
@@ -273,7 +275,7 @@ services:
       - ./.env:/opt/airflow/.env:ro
       - ./backend_parsing:/opt/airflow/backend_parsing:ro
       - ./greenplum:/opt/airflow/greenplum:ro
-      - ./bots:/opt/airflow/bots:ro
+      - ./services:/opt/airflow/services:ro
     command:
       - -c
       - |

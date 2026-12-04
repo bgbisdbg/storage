@@ -60,8 +60,10 @@
 - `backend_parsing/sql_csripts/stock_price_jump_audit.sql`, `stock_backtest_quality_audit.sql`,
   `dict_corporate_action_check.sql`, `kafka_watermark.sql` — разовые проверки, кандидаты в блоки 2 и 3.
 - `dags/wf_idl_stock_backtest.py` и `greenplum/stock_backtest_diagnostics.py` — будущее ядро блока 3.
-- `bots/`, сервис `bot_analyst`, `greenplum/bdm_analyst.py`, `bdm.sql`, `archive/telegram_bot/` — остаток
-  Telegram-аналитика, будет перенесён/переиспользован в блоке 5.
+- `services/telegram_bot/` (сервис `bot_analyst` отключён профилем `telegram` в `docker-compose.yaml`),
+  `greenplum/bdm_analyst.py`, `bdm.sql`, `archive/telegram_bot/` — остаток Telegram-аналитика,
+  будет переиспользован в блоке 5. Запуск бота: `docker compose --profile telegram up -d bot_analyst`.
+- `services/mail/` — заготовка под почтовые дайджесты и модуль уведомлений.
 
 ## Фазы
 
