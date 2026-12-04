@@ -12,13 +12,16 @@ def stats(g):
                 quantiles_net_pct={str(k): float(v * 100) for k, v in q.items()})
 
 
-def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10):
+def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10, min_price=0):
     if not 0 <= cost_bps < 1000 or not np.isfinite(cost_bps):
         raise ValueError('Invalid cost_bps')
     if not horizons or any(type(h) is not int or not 1 <= h <= 252 for h in horizons):
         raise ValueError('Invalid horizons')
     if type(top_n) is not int or not 1 <= top_n <= 50:
         raise ValueError('Invalid top_n')
+    if isinstance(min_price, bool) or not isinstance(min_price, (int, float)) \
+            or not np.isfinite(min_price) or min_price < 0:
+        raise ValueError('Invalid min_price')
     d = source.sort_values(['hk_ticker', 'tradedate']).reset_index(drop=True).copy()
     d['tradedate'] = pd.to_datetime(d.tradedate, errors='raise')
     if d[['hk_ticker', 'tradedate']].isna().any().any():
@@ -38,12 +41,16 @@ def diagnose(source, horizons=(5, 20), cost_bps=10, top_n=10):
     grouped = d.groupby('hk_ticker', sort=False)
     d['entry_price'] = grouped.adj_close.shift(-1)
     d['entry_date'] = grouped.tradedate.shift(-1)
-    result = dict(rows=len(d), invalid_signal_rows=int((~valid).sum()), horizons=[])
+    result = dict(rows=len(d), invalid_signal_rows=int((~valid).sum()),
+                  min_price=float(min_price), horizons=[])
     for h in sorted(set(horizons)):
         x = d.copy()
         x['exit_price'] = grouped.adj_close.shift(-(h + 1))
         x['exit_date'] = grouped.tradedate.shift(-(h + 1))
         mask = valid & x.entry_price.gt(0) & x.exit_price.gt(0)
+        # min_price: отбрасываем сделки с ценой входа/выхода ниже порога
+        # (копеечные бумаги: тик 0.01 при цене 0.02 даёт -50%). 0 = без фильтра.
+        mask &= x.entry_price.ge(min_price) & x.exit_price.ge(min_price)
         x = x.loc[mask].copy()
         if x.empty:
             result['horizons'].append(dict(horizon_sessions=h, observations=0))
