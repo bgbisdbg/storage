@@ -83,13 +83,13 @@ def join(task_id: str) -> EmptyOperator:
 
 
 with DAG(
-        dag_id='wf_master_daddy_flow',
-        description="Мастер-оркестратор: MOEX -> Postgres/Kafka -> Greenplum -> links/bridge -> IDL",
+        dag_id='cf_core_daily_flow',
+        description="Блок 1, основной тракт: MOEX -> Postgres/Kafka -> Greenplum -> links/bridge -> IDL",
         start_date=datetime(2026, 10, 1),
         schedule="0 6 * * *",  # каждый день в 06:00
         catchup=False,
         max_active_runs=1,
-        tags=["master", "all", "moex"],
+        tags=["core", "moex"],
         default_args=default_args,
         template_searchpath=['/opt/airflow/backend_parsing/sql_csripts'],
 ) as dag:
@@ -130,13 +130,10 @@ with DAG(
         trigger("wf_update_link_bbridge_dag")
 
     # 5) Слой IDL: признаки, кривая ОФЗ, сигналы, цели
+    # Вьюхи bdm.* создаются раз из bdm.sql и читают актуальные данные; отчёт аналитика переехал в блок 5 (см. docs/architecture.md)
     with TaskGroup(group_id="idl", tooltip="Пересчёт слоя IDL в Greenplum") as idl:
         trigger("wf_loading_idl_dag")
 
-    # 6) BDM: отчёт аналитика в Telegram (view bdm.* создаются раз из bdm.sql, данные они читают актуальные)
-    with TaskGroup(group_id="bdm", tooltip="Анализ GigaChat и отправка в Telegram") as bdm:
-        trigger("wf_bot_analyst_report")
-
     end_run_dag = PythonOperator(task_id='end_run_dag', python_callable=end_task)
 
-    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> idl >> bdm >> end_run_dag
+    start_run_dag >> checks >> moex_to_kafka >> kafka_to_greenplum >> links >> idl >> end_run_dag
